@@ -50,7 +50,7 @@ const kind = kindOf(target);
 if (!kind) fail(`Extension non reconnue (seuls .html, .htm et .exe sont des applis) : ${basename(target)}`);
 
 // ------------------------------------------------------------------ détection
-const app = { name: stem(target), description: "", version: "", author: "", category: "", tags: [], color: "", icon: "", notes: "" };
+const app = { name: stem(target), description: "", version: "", author: "", category: "", tags: [], color: "", icon: "", notes: "", repo: "" };
 const sources = [];
 const detected = {};
 
@@ -69,7 +69,7 @@ const show = (v) => (Array.isArray(v) ? v.join(", ") : v) || "—";
 console.log(`\nCarte Porta[b]l Apps pour ${target}`);
 console.log(`Type : ${kind}${folder ? " (appli en dossier)" : ""}`);
 console.log(`Fichier .portal.json : ${metaFile}${sidecar ? "" : " (absent)"}\n`);
-for (const k of ["name", "description", "version", "author", "category", "tags", "color", "icon", "notes"]) {
+for (const k of ["name", "description", "version", "author", "category", "tags", "color", "icon", "notes", "repo"]) {
   const v = k === "icon" && app.icon.startsWith("data:") ? `image (${app.icon.slice(5, app.icon.indexOf(";"))})` : app[k];
   const from = sidecar && k in sidecar && String(sidecar[k]).trim() ? " ← .portal.json" : "";
   console.log(`  ${k.padEnd(12)} ${show(v)}${from}`);
@@ -77,6 +77,9 @@ for (const k of ["name", "description", "version", "author", "category", "tags",
 console.log(`\nInfos lues : ${[...sources, ...(sidecar ? ["sidecar"] : [])].join(", ") || "nom du fichier uniquement"}`);
 if (!app.description) warn("Pas de description : la carte sera vide sous le titre.");
 if (kind === "html" && !detected.version && !sidecar?.version) warn("Pas de version déclarée.");
+if (app.repo && !app.version) warn(`repo « ${app.repo} » déclaré mais aucune version : la mise à jour ne pourra pas être comparée.`);
+if (app.repo && kind !== "html" && !sidecar?.repo) warn("repo : un exe ou un raccourci ne le déclare que dans le .portal.json.");
+if (!app.repo) warn("Pas de repo : pas d'alerte de mise à jour pour cette appli (facultatif ; seulement si elle est publiée sur GitHub).");
 if ((kind === "lnk" || kind === "url") && !sidecar?.name) warn(`Le nom de la carte est le nom du fichier (« ${stem(target)} »).`);
 if (app.name.length > 25) warn(`Nom long (${app.name.length} caractères) : il sera coupé sur la carte.`);
 if (/^v/i.test(app.version)) warn(`Version « ${app.version} » : retirez le « v », le lanceur l'ajoute.`);
@@ -126,6 +129,11 @@ function applySidecar(s) {
     if (typeof s[k] === "string" && s[k].trim()) app[k] = s[k];
   }
   if (Array.isArray(s.tags)) app.tags = s.tags;
+  if (typeof s.repo === "string" && s.repo.trim()) {
+    const r = normalizeRepo(s.repo);
+    if (r) app.repo = r;
+    else warn(`"repo" « ${s.repo} » invalide : attendu « auteur/depot » ou une URL github.com. Il sera ignoré.`);
+  }
   if (typeof s.icon === "string") {
     const icon = resolveIcon(dirname(target), s.icon, ".portal.json");
     if (icon) app.icon = icon;
@@ -133,6 +141,16 @@ function applySidecar(s) {
   if (s.version && detected.version) {
     warn(`Version écrite dans le .portal.json (${s.version}) alors que l'appli déclare déjà ${detected.version} : elle restera figée. Retirez-la du .portal.json.`);
   }
+}
+
+// Même règle que le lanceur (normalize_repo dans src-tauri/src/update.rs) : « auteur/depot » ou une URL
+// github.com. Comme lui : préfixe en minuscules et sans « www. ».
+function normalizeRepo(input) {
+  const t = String(input).trim().replace(/^(https:\/\/|http:\/\/)?github\.com\//, "");
+  const [owner, name] = t.split("/");
+  const ok = (x) => x && x !== "." && x !== ".." && /^[A-Za-z0-9._-]+$/.test(x);
+  const n = (name ?? "").replace(/(\.git)+$/, "");
+  return ok(owner) && ok(n) ? `${owner}/${n}` : "";
 }
 
 function decode(s) {
@@ -169,6 +187,7 @@ function readHtml(file) {
       case "keywords": case "portal:tags": app.tags = content.split(",").map((t) => t.trim()).filter(Boolean); break;
       case "portal:color": case "theme-color": app.color = content; break;
       case "portal:notes": app.notes = content; break;
+      case "portal:repo": { const r = normalizeRepo(content); if (r) app.repo = r; else warn(`portal:repo « ${content} » invalide : attendu « auteur/depot » ou une URL github.com.`); break; }
       case "portal:icon": { const i = resolveIcon(dirname(file), content, "portal:icon"); if (i) app.icon = i; break; }
     }
   }

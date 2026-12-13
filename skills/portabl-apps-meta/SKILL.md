@@ -1,11 +1,11 @@
 ---
 name: portabl-apps-meta
-description: Renseigne les infos d'une appli standalone (.html, .exe ou raccourci .lnk / .url) pour qu'elle s'affiche correctement dans le lanceur Porta[b]l Apps (nom, description, version, auteur, catégorie, tags, couleur, icône, notes). À utiliser quand on crée ou publie une appli destinée à Porta[b]l Apps, quand on change sa version, ou quand on demande de « remplir les infos portal », « préparer l'appli pour le portail » ou de vérifier ce que le lanceur va afficher.
+description: Renseigne les infos d'une appli standalone (.html, .exe ou raccourci .lnk / .url) pour qu'elle s'affiche correctement dans le lanceur Porta[b]l Apps (nom, description, version, auteur, catégorie, tags, couleur, icône, notes, dépôt GitHub pour les alertes de mise à jour). À utiliser quand on crée ou publie une appli destinée à Porta[b]l Apps, quand on change sa version, ou quand on demande de « remplir les infos portal », « préparer l'appli pour le portail » ou de vérifier ce que le lanceur va afficher.
 ---
 
 # Infos d'appli pour Porta[b]l Apps
 
-Porta[b]l Apps est un lanceur local, hors réseau, qui scanne un dossier `apps\` et affiche une carte par appli. Ce skill sert à ce que chaque appli y apparaisse avec les bonnes infos, **en les mettant au bon endroit** : de préférence dans l'appli elle-même, pour qu'elles voyagent avec elle et restent à jour.
+Porta[b]l Apps est un lanceur local, hors réseau par défaut (une option des réglages, désactivée au départ, lui permet de chercher les nouvelles releases GitHub), qui scanne un dossier `apps\` et affiche une carte par appli. Ce skill sert à ce que chaque appli y apparaisse avec les bonnes infos, **en les mettant au bon endroit** : de préférence dans l'appli elle-même, pour qu'elles voyagent avec elle et restent à jour.
 
 ## 1. Identifier le type d'appli
 
@@ -104,12 +104,14 @@ Emplacement :
   "color": "#00f0ff",
   "icon": "🔧",
   "notes": "Raccourcis, astuces…",
+  "repo": "auteur/depot-github",
   "entry": "Lanceur.exe"
 }
 ```
 
 - JSON strict : guillemets doubles, pas de virgule finale, UTF-8. Un fichier invalide est ignoré **en entier**, et un mauvais type (`"tags": "a, b"` au lieu d'une liste) aussi.
 - `icon` : emoji, ou image relative au fichier lancé (`"logo.png"`).
+- `repo` : dépôt GitHub (`auteur/depot` ou URL), voir « Mises à jour » ci-dessous. Pour un exe ou un raccourci, c'est la seule façon de le déclarer.
 - `entry` : seulement pour un sous-dossier, chemin relatif au dossier, vers un `.html`, `.htm` ou `.exe` existant.
 - `hidden: true` masque l'appli ; à ne pas mettre sans demande explicite.
 - N'y mettre que les champs nécessaires ; ne pas dupliquer ce que l'appli déclare déjà (surtout `version`).
@@ -122,9 +124,18 @@ Emplacement :
 - **Version** : SemVer `x.y.z`, sans préfixe `v` (le lanceur l'ajoute).
 - **Catégorie** : une seule ; chaque catégorie devient un filtre. Réutiliser celles qui existent déjà dans le dossier `apps\` de l'utilisateur s'il est accessible (lire les autres `.portal.json` et balises) ; sinon, demander plutôt qu'inventer une nouvelle catégorie.
 - **Tags** : 2 à 5, en minuscules, utiles à la recherche.
+- **Dépôt (`repo`)** : seulement si l'appli est publiée sur GitHub. Le déduire de `git remote get-url origin` (ou du champ `repository` de package.json / Cargo.toml) ; s'il y a un doute (fork, dépôt privé, plusieurs remotes), demander. Ne jamais en inventer un.
 - **Couleur** : facultative (sinon une couleur est déduite du nom) ; si elle est mise, reprendre la couleur principale de l'appli.
 - **Icône** : un emoji évocateur suffit ; une vraie icône si l'appli en a une.
 - Ne jamais inventer un auteur : le demander, ou reprendre celui du projet (package.json, Cargo.toml, git config).
+
+## Mises à jour (alerte de nouvelle version)
+
+Si l'utilisateur active « Chercher les nouvelles versions sur GitHub » dans les réglages, le lanceur compare, pour chaque appli qui déclare un `repo`, la **dernière release GitHub** à la `version` de la carte, et affiche une pastille ⬆ avec un lien vers la release. Il ne télécharge ni n'installe rien. Pour que ça fonctionne :
+- le dépôt est **public** (accès sans authentification) ;
+- la nouveauté est publiée en **release GitHub** (pas un simple tag, ni un brouillon ou une pré-release), avec un tag de version : `v1.3.0` ou `1.3.0` ;
+- le tag doit **correspondre à la version embarquée** dans l'appli (`<meta name="version">`, ressource de version de l'exe) : sinon la pastille ne disparaît jamais après mise à jour, ou apparaît à tort. Donc, à chaque livraison : monter la version dans l'appli, puis tagger et publier la release avec le même numéro ;
+- la version n'est **pas** recopiée dans le `.portal.json` (elle y serait figée : la pastille resterait indéfiniment).
 
 ## 4. Vérifier
 
@@ -134,8 +145,9 @@ Lancer le script de contrôle fourni avec ce skill, qui reproduit la détection 
 node "<dossier de ce skill>/check.mjs" <chemin vers l'appli .html, .exe ou son dossier>
 ```
 
-Il signale aussi les pièges courants : balises après `</head>`, icône distante, `.portal.json` invalide, version dupliquée, `entry` introuvable. Pour un `.exe`, il ne lit que le `.portal.json` : vérifier les ressources de version dans l'explorateur (clic droit › Propriétés › Détails) ou avec `(Get-Item app.exe).VersionInfo` en PowerShell.
+Il signale aussi les pièges courants : balises après `</head>`, icône distante, `.portal.json` invalide, version dupliquée, `entry` introuvable, `repo` mal formé ou sans version à comparer. Pour un `.exe`, il ne lit que le `.portal.json` : vérifier les ressources de version dans l'explorateur (clic droit › Propriétés › Détails) ou avec `(Get-Item app.exe).VersionInfo` en PowerShell.
 
 ## 5. À rappeler à l'utilisateur
 
 Une appli destinée à Porta[b]l Apps doit fonctionner **hors réseau** : pas de CDN, de polices ou de scripts distants dans un HTML, pas de dépendance à installer pour un exe. Si le projet en a, le signaler (sans le corriger d'office si ce n'est pas demandé).
+- Les alertes de mise à jour sont une option du lanceur (réglages › Mises à jour, désactivée par défaut) : sans elle, `repo` ne déclenche aucune requête réseau.
